@@ -1,0 +1,69 @@
+﻿// launchSettings.json - LOCAL DEVELOPMENT ONLY. Used by `dotnet run`, Visual Studio and Rider
+// to decide how to start the app. It is NOT deployed and NOT used in production.
+// (The dotnet tooling accepts // comments in this file.)
+{
+  // WHAT: JSON schema URL - gives the editor IntelliSense/validation for this file.
+  "$schema": "http://json.schemastore.org/launchsettings.json",
+  // WHAT: Settings used only by the "IIS Express" profile below.
+  "iisSettings": {
+    // WHAT: Windows (domain) login disabled.
+    "windowsAuthentication": false,
+    // WHAT: Anonymous requests allowed (your API will handle auth itself via OAuth/JWT).
+    "anonymousAuthentication": true,
+    // WHAT: Ports used when running under IIS Express.
+    "iisExpress": {
+      "applicationUrl": "http://localhost:33430",
+      "sslPort": 44323
+    }
+  },
+  // WHAT: Each profile is a different way to start the app (pick it in the VS dropdown
+  //       or with `dotnet run --launch-profile https`).
+  "profiles": {
+    // WHAT: Profile "http" - runs on Kestrel over plain HTTP only. Default for `dotnet run`.
+    // NOTE: With no HTTPS port, app.UseHttpsRedirection() in Program.cs cannot redirect.
+    "http": {
+      // WHAT: "Project" = run the app's own executable with Kestrel (not IIS).
+      "commandName": "Project",
+      // WHAT: Shows "Building..." / "Now listening on..." messages in the console.
+      "dotnetRunMessages": true,
+      // WHAT: Opens a browser automatically when the app starts.
+      "launchBrowser": true,
+      // WHAT: ...at /swagger (the Swagger UI page).
+      "launchUrl": "swagger",
+      // WHAT: Address Kestrel listens on.
+      "applicationUrl": "http://localhost:5075",
+      // WHAT: Environment variables set for the process.
+      "environmentVariables": {
+        // WHAT: Marks this run as Development -> loads appsettings.Development.json and
+        //       enables Swagger (see `if (app.Environment.IsDevelopment())` in Program.cs).
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    },
+    // WHAT: Profile "https" - same as above but also listens on HTTPS.
+    // IMPROVE: make this your default for an OAuth project - OAuth providers (Google,
+    //          Microsoft...) generally require https redirect URIs, and secure cookies need https.
+    //          Run `dotnet dev-certs https --trust` once to trust the local certificate.
+    "https": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": true,
+      "launchUrl": "swagger",
+      // WHAT: Two URLs separated by ";" - HTTPS on 7170 and HTTP on 5075.
+      "applicationUrl": "https://localhost:7170;http://localhost:5075",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    },
+    // WHAT: Profile "IIS Express" - runs behind IIS Express (Visual Studio on Windows only).
+    // IMPROVE: if you never use IIS Express, delete this profile and the "iisSettings" block
+    //          above to keep things simple - Kestrel ("Project") is the modern default.
+    "IIS Express": {
+      "commandName": "IISExpress",
+      "launchBrowser": true,
+      "launchUrl": "swagger",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}

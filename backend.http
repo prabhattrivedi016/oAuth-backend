@@ -1,0 +1,18 @@
+# backend.http - a REST client file. In Visual Studio / VS Code (REST Client extension)
+# / Rider you can click "Send Request" above each request to call the API without Postman.
+
+# WHAT: Declares a variable holding the API base address (matches the "http" launch profile).
+# IMPROVE: use https://localhost:7170 (the "https" profile) so UseHttpsRedirection works,
+#          or move it to an http-client.env.json file to switch between dev/staging.
+@backend_HostAddress = http://localhost:5075
+
+# WHAT: Sample GET request left over from the project template.
+# IMPROVE: /weatherforecast does NOT exist in this project (there is no WeatherForecast
+#          controller) - this request returns 404. Replace it with a real endpoint, e.g.:
+#          GET {{backend_HostAddress}}/api/DatabaseTest/TestConnection
+GET {{backend_HostAddress}}/weatherforecast/
+# WHAT: Tells the server we want a JSON response.
+Accept: application/json
+
+# WHAT: "###" separates one request from the next in the file.
+###
