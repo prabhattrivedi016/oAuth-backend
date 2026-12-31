@@ -1,18 +1,25 @@
-# backend.http - a REST client file. In Visual Studio / VS Code (REST Client extension)
-# / Rider you can click "Send Request" above each request to call the API without Postman.
+# backend.http - REST client file. Click "Send Request" above a request in
+# Visual Studio / VS Code (REST Client extension) / Rider to call the API.
 
-# WHAT: Declares a variable holding the API base address (matches the "http" launch profile).
-# IMPROVE: use https://localhost:7170 (the "https" profile) so UseHttpsRedirection works,
-#          or move it to an http-client.env.json file to switch between dev/staging.
+# WHAT: Base address variable (matches the "http" launch profile).
+# IMPROVE: use https://localhost:7170 with the "https" profile.
 @backend_HostAddress = http://localhost:5075
 
-# WHAT: Sample GET request left over from the project template.
-# IMPROVE: /weatherforecast does NOT exist in this project (there is no WeatherForecast
-#          controller) - this request returns 404. Replace it with a real endpoint, e.g.:
-#          GET {{backend_HostAddress}}/api/DatabaseTest/TestConnection
-GET {{backend_HostAddress}}/weatherforecast/
-# WHAT: Tells the server we want a JSON response.
+# WHAT: PickList for userType -> EXEC [dbo].usp_Get_Picklist_Master @fieldName='userType'
+GET {{backend_HostAddress}}/api/Home/getPickList?fieldName=userType
 Accept: application/json
 
-# WHAT: "###" separates one request from the next in the file.
+###
+
+# WHAT: Missing fieldName -> validation error.
+GET {{backend_HostAddress}}/api/Home/getPickList
+Accept: application/json
+
+###
+
+# WHAT: Database connectivity check.
+# UPDATED: replaced the template's /weatherforecast request (that endpoint never existed -> 404).
+GET {{backend_HostAddress}}/api/DatabaseTest/TestConnection
+Accept: application/json
+
 ###
