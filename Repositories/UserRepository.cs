@@ -4,7 +4,7 @@
 // Currently it only contains a connection test.
 // ============================================================================
 
-// WHAT: Imports IDbConnectionfactory.
+// WHAT: Imports IDbConnectionFactory.
 using backend.Data;
 // WHAT: Imports IDbConnection.
 using System.Data;
@@ -30,10 +30,10 @@ namespace backend.Repositories;
 public class UserRepository
 {
     // WHAT: The injected connection factory, stored for use in methods.
-    private readonly IDbConnectionfactory _dbConnectionFactory;
+    private readonly IDbConnectionFactory _dbConnectionFactory;
 
     // WHAT: Constructor injection of the factory (registered in Program.cs).
-    public UserRepository(IDbConnectionfactory dbConnectionFactory)
+    public UserRepository(IDbConnectionFactory dbConnectionFactory)
     {
         // WHAT: Keep a reference to the factory.
         _dbConnectionFactory = dbConnectionFactory;

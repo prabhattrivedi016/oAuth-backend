@@ -1,52 +1,48 @@
 // ============================================================================
 // DatabaseTestRepository.cs
 // Repository dedicated to checking database connectivity.
-// NOTE: This class is currently UNUSED - it is not registered in Program.cs and no
-//       controller injects it. DatabaseTestController uses UserRepository instead.
+// UPDATED: now implements IDatabaseTestRepository, is async, is registered in Program.cs,
+//          and is the ONLY place with the connection test (the copy in UserRepository was removed).
 // ============================================================================
 
-// WHAT: Imports IDbConnectionfactory.
+// WHAT: Imports IDbConnectionFactory.
 using backend.Data;
-// WHAT: Imports IDbConnection.
-using System.Data;
+// WHAT: Imports the interface we implement.
+using backend.Repositories.Interfaces;
+// WHAT: Imports Dapper's ExecuteScalarAsync.
+using Dapper;
 
-// WHAT: File-scoped namespace for repositories.
+// WHAT: Namespace for repositories.
 namespace backend.Repositories;
 
-// WHAT: Concrete class with one diagnostic method.
-// IMPROVE (pick one):
-//   A) Use it: register `builder.Services.AddScoped<DatabaseTestRepository>();` in Program.cs,
-//      inject it into DatabaseTestController, and remove TestConnection() from UserRepository.
-//   B) Replace it with ASP.NET Core Health Checks (AddHealthChecks().AddSqlServer(...)) and delete
-//      this file - the built-in approach integrates with load balancers / Kubernetes / monitoring.
-public class DatabaseTestRepository
+// WHAT: Implements the contract. Registered as AddScoped<IDatabaseTestRepository, DatabaseTestRepository>().
+public sealed class DatabaseTestRepository : IDatabaseTestRepository
 {
     // WHAT: Injected connection factory.
-    private readonly IDbConnectionfactory _dbConnectionFactory;
+    private readonly IDbConnectionFactory _dbConnectionFactory;
 
     // WHAT: Constructor injection.
-    public DatabaseTestRepository(IDbConnectionfactory dbConnectionFactory)
+    public DatabaseTestRepository(IDbConnectionFactory dbConnectionFactory)
     {
-        // WHAT: Store the factory.
         _dbConnectionFactory = dbConnectionFactory;
     }
 
-    // WHAT: Opens and closes a connection to verify the DB is reachable. Throws if not.
-    // IMPROVE: Make it async and actually run a trivial query, e.g.
-    //            await conn.ExecuteScalarAsync<int>("SELECT 1");
-    //          which proves the login can execute commands, not just connect.
-    public void TestConnection()
+    // WHAT: Opens a connection AND runs "SELECT 1".
+    // WHY : Opening proves network + login work; running a query also proves the login can
+    //       execute commands on the database. Throws on any failure.
+    // UPDATED: was synchronous Open() + Console.WriteLine - now async, no console output
+    //          (logging is the caller's job, through ILogger).
+    public async Task TestConnectionAsync()
     {
-        // WHAT: Create a connection; `using` disposes (closes) it when the method ends.
-        using IDbConnection connection =
-            _dbConnectionFactory.CreateConnection();
+        // WHAT: Create the connection; `await using` disposes (closes) it when the method ends.
+        await using var connection = _dbConnectionFactory.CreateConnection();
 
-        // WHAT: Opens the connection (network + authentication). Throws on failure.
-        // IMPROVE: Use OpenAsync to avoid blocking a thread-pool thread.
-        connection.Open();
+        // WHAT: Explicitly open - so connection errors surface here, clearly.
+        await connection.OpenAsync();
 
-        // WHAT: Writes to the console.
-        // IMPROVE: Replace with an injected ILogger<DatabaseTestRepository>.
-        Console.WriteLine("DATABASE CONNECTED SUCCESSFULLY!");
+        // WHAT: Smallest possible query.
+        await connection.ExecuteScalarAsync<int>("SELECT 1");
     }
+    // IMPROVE: For production monitoring prefer ASP.NET Core Health Checks
+    //          (AddHealthChecks().AddSqlServer(...) + app.MapHealthChecks("/health")).
 }

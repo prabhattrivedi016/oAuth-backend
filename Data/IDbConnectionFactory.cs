@@ -1,30 +1,29 @@
 // ============================================================================
 // IDbConnectionFactory.cs
 // The ABSTRACTION (contract) for "something that can create a database connection".
+// Every repository depends on this interface - never on SqlConnection directly.
 // ============================================================================
 
-// WHAT: Imports IDbConnection - the generic ADO.NET connection interface
-//       (implemented by SqlConnection, NpgsqlConnection, MySqlConnection, ...).
-// WHY : Returning IDbConnection instead of SqlConnection keeps callers database-agnostic.
-using System.Data;
+// WHAT: Imports DbConnection - the abstract base class of every ADO.NET connection
+//       (SqlConnection, NpgsqlConnection, MySqlConnection ...).
+// WHY : Unlike the older IDbConnection interface, DbConnection has OpenAsync(), DisposeAsync()
+//       and works best with Dapper's async methods (QueryAsync, ExecuteAsync ...).
+using System.Data.Common;
 
-// WHAT: File-scoped namespace for all data-access plumbing.
+// WHAT: File-scoped namespace (C# 10) for all data-access plumbing.
 namespace backend.Data;
 
 // WHAT: Interface with a single method that creates connections.
-// WHY : Repositories depend on this interface, not on SqlConnection or IConfiguration directly.
-//       That means: the connection string lives in ONE place, and in unit tests you can
-//       swap in a fake factory (e.g. an in-memory SQLite connection).
-// IMPROVE:
-//   * Typo: "IDbConnectionfactory" has a lowercase 'f'. Rename to IDbConnectionFactory
-//     (matches the file name and PascalCase convention). Use IDE "Rename" (F2) so all
-//     usages in Program.cs, DbConnectionFactory.cs and the repositories update together.
-public interface IDbConnectionfactory
+// WHY : - The connection string lives in ONE place (the implementation).
+//       - In unit tests you can swap in a fake factory.
+// UPDATED: renamed from "IDbConnectionfactory" (lowercase f) to IDbConnectionFactory -
+//          .NET names use PascalCase: every word starts with a capital letter.
+public interface IDbConnectionFactory
 {
-    // WHAT: Returns a NEW, NOT-YET-OPENED connection. The caller must open and dispose it
-    //       (`using var conn = factory.CreateConnection();`).
-    // IMPROVE: Return DbConnection (System.Data.Common) instead of IDbConnection - it exposes
-    //          OpenAsync(), and Dapper's async methods work best with it. You could also add
-    //          a helper: Task<DbConnection> CreateOpenConnectionAsync(CancellationToken ct = default);
-    IDbConnection CreateConnection();
+    // WHAT: Returns a NEW, NOT-YET-OPENED connection.
+    // WHY : The caller decides when to open it and MUST dispose it:
+    //         await using var connection = _dbConnectionFactory.CreateConnection();
+    //       Dapper opens a closed connection automatically and closes it again after the query.
+    // UPDATED: return type changed from IDbConnection to DbConnection (async support).
+    DbConnection CreateConnection();
 }

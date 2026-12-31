@@ -1,136 +1,156 @@
 // ============================================================================
 // Program.cs - the ENTRY POINT of the ASP.NET Core application.
-// In .NET 6+ this uses "top-level statements": there is no `class Program` or
-// `static void Main` - the compiler generates them for you. Everything in this
-// file runs once, top to bottom, when the app starts.
-// The file has two halves:
-//   1) "builder" phase  -> register configuration + services (DI container)
-//   2) "app" phase      -> build the app and configure the HTTP request pipeline
+// Top-level statements: the compiler generates `class Program` / `Main` for you.
+// Two halves:
+//   1) "builder" phase -> configuration + register services in the DI container
+//   2) "app" phase     -> build the app and configure the HTTP request pipeline (middleware)
+//
+// HOW TO ADD A NEW FEATURE (e.g. Product CRUD) - follow the Home example:
+//   Dtos/ProductDto.cs
+//   Repositories/Interfaces/IProductRepository.cs + Repositories/ProductRepository.cs   (SQL / SPs)
+//   Services/Interfaces/IProductService.cs        + Services/ProductService.cs         (business rules)
+//   Controllers/ProductController.cs                                                   (HTTP)
+//   + two AddScoped lines below.
 // ============================================================================
 
-// WHAT: Imports the namespace that contains IDbConnectionfactory / DbConnectionFactory.
-// WHY : So we can write `DbConnectionFactory` instead of `backend.Data.DbConnectionFactory`.
-// IMPROVE: Common usings like this can be moved to a GlobalUsings.cs file
-//          (`global using backend.Data;`) so every file gets them automatically.
+// WHAT: Imports IDbConnectionFactory / DbConnectionFactory.
 using backend.Data;
-
-// WHAT: Imports the namespace that contains UserRepository.
-// WHY : Needed for the `AddScoped<UserRepository>()` registration below.
+// WHAT: Imports ApiResponseDto (used for the custom 400 response below).
+using backend.Dtos;
+// WHAT: Imports GlobalExceptionHandler.
+using backend.Middleware;
+// WHAT: Imports repository implementations (HomeRepository, UserRepository, DatabaseTestRepository).
 using backend.Repositories;
+// WHAT: Imports repository interfaces.
+using backend.Repositories.Interfaces;
+// WHAT: Imports service implementations (HomeService).
+using backend.Services;
+// WHAT: Imports service interfaces.
+using backend.Services.Interfaces;
+// WHAT: Imports ApiBehaviorOptions / BadRequestObjectResult (custom validation response).
+using Microsoft.AspNetCore.Mvc;
 
-// WHAT: Creates a WebApplicationBuilder. It pre-loads configuration
-//       (appsettings.json, appsettings.{Environment}.json, user-secrets in Development,
-//       environment variables, command-line args), logging, and the DI container.
-// WHY : Every ASP.NET Core minimal-hosting app starts here.
-// `args` = the command-line arguments passed to the app (e.g. --urls http://localhost:6000).
+// WHAT: Creates the builder: loads appsettings.json, appsettings.{Environment}.json, user-secrets
+//       (Development), environment variables and command-line args; sets up logging + DI.
 var builder = WebApplication.CreateBuilder(args);
 
 
-// secret configuration
-// WHAT: Adds an extra JSON configuration source: secrets.json (holds the DB connection string).
-//   optional: true        -> app will NOT crash if the file is missing.
-//   reloadOnChange: true  -> if you edit the file while the app runs, config is reloaded.
-// WHY : To keep the connection string out of appsettings.json.
-// IMPROVE:
-//   * secrets.json sits INSIDE the project folder, so it is easy to commit to git by
-//     mistake. Prefer the built-in User Secrets tool for local dev:
-//         dotnet user-secrets init
-//         dotnet user-secrets set "ConnectionStrings:DefaultConnection" "<value>"
-//     (CreateBuilder already loads user-secrets in Development - no code needed),
-//     and use environment variables / Azure Key Vault in production.
-//   * Because this source is added LAST, it overrides environment variables and
-//     command-line args - usually you want env vars to win in production.
-//   * If you keep the file, add `secrets.json` to .gitignore.
-//   * The path is relative to the content root, so it silently does nothing if the
-//     app is started from another folder (optional: true hides that).
+// ---------------------------------------------------------------------------
+// CONFIGURATION
+// ---------------------------------------------------------------------------
+
+// WHAT: Adds secrets.json (holds ConnectionStrings:DefaultConnection) as a config source.
+//   optional: true       -> no crash if the file is missing (e.g. on a server using env vars).
+//   reloadOnChange: true -> edits are picked up while the app runs.
+// NOTE: secrets.json is listed in .gitignore - good, keep it that way.
+// IMPROVE: prefer `dotnet user-secrets` locally and environment variables / Key Vault in production.
+//          Being added LAST, this file overrides environment variables.
 builder.Configuration.AddJsonFile("secrets.json", optional: true, reloadOnChange: true);
 
-// Add services to the container.
-// WHAT: Registers MVC controller services (routing to controllers, model binding,
-//       validation, JSON formatters) so classes in /Controllers work.
-// WHY : Without this, [ApiController] classes would never be discovered.
-builder.Services.AddControllers();
 
-// dependency injection
-// WHAT: Registers UserRepository in the DI container with a SCOPED lifetime
-//       (one instance per HTTP request).
-// WHY : So controllers can receive UserRepository through their constructor.
-// IMPROVE:
-//   * Register against an interface: AddScoped<IUserRepository, UserRepository>()
-//     (IUserRepository.cs already exists but is empty). Controllers then depend on the
-//     abstraction, which makes unit testing / mocking easy.
-//   * DatabaseTestRepository is NOT registered, so it can never be injected.
-//     Either register it (AddScoped<DatabaseTestRepository>()) or delete it.
-//   * As the project grows, move registrations into an extension method, e.g.
-//     builder.Services.AddDataAccess(); to keep Program.cs short.
+// ---------------------------------------------------------------------------
+// FRAMEWORK SERVICES
+// ---------------------------------------------------------------------------
+
+// WHAT: Registers MVC controller services (routing, model binding, validation, JSON).
+builder.Services.AddControllers()
+    // WHAT: Customise [ApiController] behaviour.
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        // WHAT: Replaces the default validation-error body (ProblemDetails) with our ApiResponseDto format.
+        // WHY : The frontend gets the SAME response shape for success, validation errors and server errors.
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            // WHAT: Collect each invalid field and its error messages.
+            var errors = context.ModelState
+                .Where(entry => entry.Value?.Errors.Count > 0)
+                .ToDictionary(
+                    entry => entry.Key,
+                    entry => entry.Value!.Errors.Select(error => error.ErrorMessage).ToArray());
+
+            // WHAT: Return HTTP 400 with the envelope.
+            return new BadRequestObjectResult(
+                ApiResponseDto<Dictionary<string, string[]>>.Fail("Validation failed.", errors));
+        };
+    });
+
+// WHAT: Registers our global exception handler (turns any unhandled exception into a 500 envelope).
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+// WHAT: Registers ProblemDetails services - required by app.UseExceptionHandler() in .NET 8
+//       when no error-page path is given.
+builder.Services.AddProblemDetails();
+
+
+// ---------------------------------------------------------------------------
+// DEPENDENCY INJECTION - our own classes
+// Lifetimes:  Singleton = one for the whole app | Scoped = one per HTTP request | Transient = new every time
+// ---------------------------------------------------------------------------
+
+// WHAT: Connection factory as SINGLETON.
+// WHY : It only holds the (immutable) connection string - safe to share. Connection pooling is
+//       done by SqlClient anyway.
+// UPDATED: was AddScoped (unnecessary - the factory has no per-request state).
+builder.Services.AddSingleton<IDbConnectionFactory, DbConnectionFactory>();
+
+// WHAT: Repositories - SCOPED (one per request), registered against their INTERFACES.
+// WHY : Consumers depend on abstractions -> mockable in unit tests.
+// UPDATED: DatabaseTestRepository was not registered before (now it is, via its interface).
+builder.Services.AddScoped<IDatabaseTestRepository, DatabaseTestRepository>();
+// WHAT: UserRepository - unchanged, registered as a concrete class as before (user feature not started yet).
+// IMPROVE: when you build the user feature, register it via an interface like the others.
 builder.Services.AddScoped<UserRepository>();
+builder.Services.AddScoped<IHomeRepository, HomeRepository>();
+
+// WHAT: Services (business layer) - SCOPED, registered against interfaces.
+builder.Services.AddScoped<IHomeService, HomeService>();
+// IMPROVE: once there are many registrations, move them into extension methods
+//          (e.g. builder.Services.AddRepositories().AddApplicationServices();).
 
 
-// Register Database Connection Factory
-// WHAT: When someone asks for IDbConnectionfactory, DI gives them a DbConnectionFactory.
-//       Scoped = new factory per request.
-// WHY : Repositories create SQL connections through this factory instead of
-//       `new SqlConnection(...)` everywhere - one place owns the connection string.
-// IMPROVE:
-//   * The factory holds no per-request state (only IConfiguration), so it can be a
-//     Singleton: AddSingleton<IDbConnectionFactory, DbConnectionFactory>().
-//     (ADO.NET connection pooling already happens inside SqlClient.)
-//   * Interface name has a typo: "IDbConnectionfactory" (small f). Rename to
-//     IDbConnectionFactory to match the file name and .NET naming conventions.
-builder.Services.AddScoped<IDbConnectionfactory, DbConnectionFactory>();
+// ---------------------------------------------------------------------------
+// SWAGGER
+// ---------------------------------------------------------------------------
 
-
-//swagger
-// WHAT: Lets ASP.NET Core describe your endpoints (metadata) for API explorers.
-// WHY : Swagger needs this to discover endpoints (required for minimal APIs; harmless with controllers).
+// WHAT: Exposes endpoint metadata so Swagger can discover endpoints.
 builder.Services.AddEndpointsApiExplorer();
-
-// WHAT: Registers the Swagger/OpenAPI document generator (from Swashbuckle package).
-// WHY : Generates swagger.json describing every endpoint so you can test them in a browser UI.
-// IMPROVE: Once OAuth/JWT is added, configure a security definition here
-//          (c.AddSecurityDefinition("Bearer", ...)) so you can send tokens from Swagger UI.
+// WHAT: Generates the OpenAPI (swagger.json) document.
+// IMPROVE: add a Bearer security definition here when OAuth/JWT is added.
 builder.Services.AddSwaggerGen();
 
-// WHAT: Builds the WebApplication from everything registered above.
-// WHY : After this line the service collection is locked; now we configure the pipeline.
+// WHAT: Builds the app. The service registrations are now locked.
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-// (Middleware runs IN THE ORDER it is added below, for every request.)
 
-// WHAT: Only true when ASPNETCORE_ENVIRONMENT = "Development" (set in launchSettings.json).
-// WHY : Swagger exposes your whole API surface - normally hidden in production.
+// ---------------------------------------------------------------------------
+// HTTP REQUEST PIPELINE (middleware runs in THIS order for every request)
+// ---------------------------------------------------------------------------
+
+// WHAT: FIRST middleware - catches exceptions thrown by everything after it and hands them
+//       to GlobalExceptionHandler. Must be early so it wraps the whole pipeline.
+app.UseExceptionHandler();
+
+// WHAT: Swagger only in Development (ASPNETCORE_ENVIRONMENT=Development, set in launchSettings.json).
 if (app.Environment.IsDevelopment())
 {
-    // WHAT: Serves the generated OpenAPI JSON at /swagger/v1/swagger.json.
+    // WHAT: Serves /swagger/v1/swagger.json.
     app.UseSwagger();
-    // WHAT: Serves the interactive Swagger web page at /swagger.
+    // WHAT: Serves the interactive test page at /swagger.
     app.UseSwaggerUI();
 }
-// IMPROVE: Add a global exception handler for non-dev environments, e.g.
-//          builder.Services.AddProblemDetails(); + app.UseExceptionHandler();
-//          so controllers don't need try/catch everywhere and never leak ex.Message.
 
-// WHAT: Redirects plain http:// requests to https://.
-// WHY : Security - tokens/passwords must never travel unencrypted.
-// NOTE: With the "http" launch profile there is no HTTPS port, so this logs a warning
-//       and does nothing. Use the "https" profile. Consider app.UseHsts() in production.
+// WHAT: Redirects http -> https. Needs the "https" launch profile to know the https port
+//       (with the "http" profile it only logs a warning).
+// IMPROVE: add app.UseHsts() for non-development environments.
 app.UseHttpsRedirection();
 
-// WHAT: Adds the authorization middleware, which enforces [Authorize] attributes.
-// WHY : Template default.
-// IMPROVE: This is an OAuth project, but NO authentication is configured yet, so
-//          [Authorize] could never succeed. You will need:
-//            builder.Services.AddAuthentication(...).AddJwtBearer(...) (or AddOAuth/OpenIdConnect)
-//            builder.Services.AddAuthorization();
-//            app.UseAuthentication();   // MUST come BEFORE UseAuthorization
-//          Also add app.UseCors(...) here if a separate frontend (e.g. React) calls this API.
+// IMPROVE: add app.UseCors("frontend") here if a separate frontend (React/Angular) calls this API.
+// IMPROVE: add app.UseAuthentication() HERE (before UseAuthorization) once OAuth/JWT is configured.
+
+// WHAT: Enforces [Authorize] attributes (no authentication is configured yet).
 app.UseAuthorization();
 
-// WHAT: Maps attribute-routed controller actions (e.g. [Route("api/[controller]")]) to endpoints.
-// WHY : Without this, no controller endpoint would be reachable.
+// WHAT: Maps controller actions to their routes.
 app.MapControllers();
 
-// WHAT: Starts the Kestrel web server and blocks until the app is shut down (Ctrl+C).
-// WHY : Last line - nothing after it runs until shutdown.
+// WHAT: Starts Kestrel and blocks until shutdown.
 app.Run();
